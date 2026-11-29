@@ -10,6 +10,7 @@ import java.awt.Insets;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
@@ -28,10 +29,15 @@ public class LogIn extends JPanel {
     private JPasswordField campoContrasena;
     private JButton botonIniciarSesion;
 
-    private final Runnable Panel, volverInicio;
-    public LogIn(Runnable volverInicio, Runnable Panel) {
+    private static final int MAX_INTENTOS = 3;
+
+    private final Runnable Panel, volverInicio, irRecuperar;
+    private int intentosFallidos = 0;
+
+    public LogIn(Runnable volverInicio, Runnable Panel, Runnable irRecuperar) {
         this.Panel= Panel;
         this.volverInicio= volverInicio;
+        this.irRecuperar = irRecuperar;
         crearComponentes();
         acomodarComponentes();
     }
@@ -124,5 +130,29 @@ public class LogIn extends JPanel {
         campo.setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createLineBorder(Color.BLACK, 2),
                 BorderFactory.createEmptyBorder(0, 8, 0, 8)));
+    }
+
+    /**
+     * RECUPERACIÓN DE CREDENCIALES: quien programe el LOGIN real debe llamar a
+     * este método cada vez que el servidor responda "contraseña incorrecta".
+     * A la tercera equivocación manda al usuario a recuperar credenciales.
+     * Si el login es correcto, llamar a reiniciarIntentos().
+     */
+    public void registrarIntentoFallido() {
+        intentosFallidos++;
+        if (intentosFallidos >= MAX_INTENTOS) {
+            intentosFallidos = 0;
+            campoContrasena.setText("");
+            JOptionPane.showMessageDialog(this,
+                    "Te equivocaste 3 veces. Vamos a recuperar tus credenciales.");
+            irRecuperar.run();
+        } else {
+            JOptionPane.showMessageDialog(this, "Datos incorrectos. Intento "
+                    + intentosFallidos + " de " + MAX_INTENTOS + ".");
+        }
+    }
+
+    public void reiniciarIntentos() {
+        intentosFallidos = 0;
     }
 }
