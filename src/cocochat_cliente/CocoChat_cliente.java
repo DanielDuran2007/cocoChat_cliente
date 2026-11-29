@@ -54,7 +54,7 @@ public class CocoChat_cliente {
                 pantalla -> paginas.show(contenido, pantalla),
                 (destino, esGrupo) -> paginas.show(contenido, "CHAT"));
         contenido.add(panelPrincipal, "PANEL_PRINCIPAL");
-        contenido.add(new Solicitudes(), "SOLICITUDES");
+        contenido.add(new Solicitudes(() -> paginas.show(contenido, "PANEL_PRINCIPAL")), "SOLICITUDES");
         contenido.add(new Chat(), "CHAT");
         contenido.add(new EnviarSolicitud(), "ENVIAR_SOLICITUD");
         CrearGrupo crearGrupo = new CrearGrupo(
