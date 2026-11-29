@@ -13,6 +13,7 @@ import vistas.EnviarSolicitud;
 import vistas.Inicio;
 import vistas.LogIn;
 import vistas.PanelPrincipal;
+import vistas.RecuperarCredenciales;
 import vistas.Registro;
 import vistas.Solicitudes;
 import vistas.VisorGeneral;
@@ -40,8 +41,14 @@ public class CocoChat_cliente {
             ),"INICIO");
         
         contenido.add(new LogIn(()->paginas.show(contenido, "INICIO"),
-                () -> paginas.show(contenido, "PANEL_PRINCIPAL")
+                () -> paginas.show(contenido, "PANEL_PRINCIPAL"),
+                () -> paginas.show(contenido, "RECUPERAR")
             ),  "LOGIN");
+
+        contenido.add(new RecuperarCredenciales(
+                () -> paginas.show(contenido, "LOGIN"),
+                () -> paginas.show(contenido, "REGISTRO")
+            ), "RECUPERAR");
         
         
         contenido.add(new Registro(()->paginas.show(contenido, "INICIO"),
@@ -54,7 +61,7 @@ public class CocoChat_cliente {
                 pantalla -> paginas.show(contenido, pantalla),
                 (destino, esGrupo) -> paginas.show(contenido, "CHAT"));
         contenido.add(panelPrincipal, "PANEL_PRINCIPAL");
-        contenido.add(new Solicitudes(() -> paginas.show(contenido, "PANEL_PRINCIPAL")), "SOLICITUDES");
+        contenido.add(new Solicitudes(), "SOLICITUDES");
         contenido.add(new Chat(), "CHAT");
         contenido.add(new EnviarSolicitud(), "ENVIAR_SOLICITUD");
         CrearGrupo crearGrupo = new CrearGrupo(
