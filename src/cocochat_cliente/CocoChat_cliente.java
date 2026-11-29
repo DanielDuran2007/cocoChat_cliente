@@ -3,6 +3,8 @@ package cocochat_cliente;
 
 //importación de herramientas de diseño:
 import java.awt.CardLayout;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -44,11 +46,6 @@ public class CocoChat_cliente {
             ),  "LOGIN");
         
         
-        contenido.add(new Registro(()->paginas.show(contenido, "INICIO"),
-                () -> paginas.show(contenido, "PANEL_PRINCIPAL")
-            ),"REGISTRO"  );
-        
-        
         PanelPrincipal panelPrincipal = new PanelPrincipal();
         panelPrincipal.configurarNavegacion(
                 pantalla -> paginas.show(contenido, pantalla),
@@ -66,8 +63,21 @@ public class CocoChat_cliente {
         contenido.add(crearGrupo, "CREAR_GRUPO");
         contenido.add(new VisorGeneral(), "VISOR_GENERAL");
 
-        // Para una acción futura, por ejemplo, usen paginas.show(contenido, "LOGIN").
-        // Por ahora solo se muestra Inicio. Ningún botón cambia de pantalla.
+        contenido.add(new Registro(
+                () -> paginas.show(contenido, "INICIO"),
+                conexion -> {
+                    ventana.addWindowListener(new WindowAdapter() {
+                        @Override
+                        public void windowClosing(WindowEvent evento) {
+                            conexion.close();
+                        }
+                    });
+                    panelPrincipal.iniciarSesion(conexion);
+                    crearGrupo.iniciarSesion(conexion);
+                    paginas.show(contenido, "PANEL_PRINCIPAL");
+                },
+                () -> paginas.show(contenido, "LOGIN")), "REGISTRO");
+
         paginas.show(contenido, "INICIO");
 
         ventana.setContentPane(contenido);

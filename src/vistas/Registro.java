@@ -1,8 +1,15 @@
 package vistas;
 
 // Aqui va el formulario de registro
+import cocochat_cliente.ConexionChat;
+import cocochat_cliente.ConfiguracionServidor;
 import javax.swing.*;
 import java.awt.*;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
+import protocolo.Protocolo.Respuesta;
 
 public class Registro extends JPanel {
 
@@ -12,10 +19,13 @@ public class Registro extends JPanel {
     private JPasswordField txtContrasena;
     private JPasswordField txtConfirmarContrasena;
     private JButton btnCrearCuenta;
-    private final Runnable Panel;
+    private final JButton btnRegresar;
+    private final Consumer<ConexionChat> abrirPanel;
+    private final Runnable abrirLogin;
 
-    public Registro(Runnable volverInicio, Runnable Panel) {
-        this.Panel= Panel;
+    public Registro(Runnable volverInicio, Consumer<ConexionChat> abrirPanel, Runnable abrirLogin) {
+        this.abrirPanel = abrirPanel;
+        this.abrirLogin = abrirLogin;
         
         setLayout(new BorderLayout());
         setBackground(Color.WHITE);
@@ -38,7 +48,7 @@ public class Registro extends JPanel {
         cabecera.setBackground(Color.WHITE);
         cabecera.setBorder(BorderFactory.createEmptyBorder(15, 25, 0, 25));
 
-        JButton btnRegresar = new JButton("REGRESAR");
+        btnRegresar = new JButton("REGRESAR");
         btnRegresar.setPreferredSize(new Dimension(150, 52));
         btnRegresar.setBackground(new Color(255, 222, 89));
         btnRegresar.setForeground(Color.BLACK);
@@ -143,34 +153,116 @@ public class Registro extends JPanel {
 
     //Parte lógica
     private void validarRegistro() {
-        String nombre = txtNombre.getText().trim();
-        String apellidos = txtApellidos.getText().trim();
-        String correo = txtCorreo.getText().trim();
-        String contrasena = new String(txtContrasena.getPassword());
-        String confirmacion = new String(txtConfirmarContrasena.getPassword());
+        String nombre = txtNombre.getText().strip();
+        String apellidos = txtApellidos.getText().strip();
+        String correo = txtCorreo.getText().strip();
 
         if (nombre.isEmpty() || apellidos.isEmpty()) {
             JOptionPane.showMessageDialog(this, "Escribe tu nombre y apellidos.");
             return;
         }
 
-        if (!correo.matches("[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+")) {
-            JOptionPane.showMessageDialog(this, "Correo inválido");
+        if (nombre.length() > 100 || apellidos.length() > 100) {
+            JOptionPane.showMessageDialog(this, "El nombre y los apellidos admiten hasta 100 caracteres cada uno.");
             return;
         }
 
-        if (contrasena.length() < 8) {
-            JOptionPane.showMessageDialog(this, "La contraseña debe tener al menos 8 dígitos.");
+        if (correo.length() > 254 || !correo.matches("[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+")) {
+            JOptionPane.showMessageDialog(this, "Escribe un correo válido de hasta 254 caracteres.");
             return;
         }
 
-        if (!contrasena.equals(confirmacion)) {
-            JOptionPane.showMessageDialog(this, "Las contraseñas no coinciden.");
-            return;
+        char[] contrasena = txtContrasena.getPassword();
+        char[] confirmacion = txtConfirmarContrasena.getPassword();
+        try {
+            if (contrasena.length < 8 || contrasena.length > 128) {
+                JOptionPane.showMessageDialog(this, "La contraseña debe tener de 8 a 128 caracteres.");
+                return;
+            }
+            if (!Arrays.equals(contrasena, confirmacion)) {
+                JOptionPane.showMessageDialog(this, "Las contraseñas no coinciden.");
+                return;
+            }
+            enviarRegistro(nombre, apellidos, correo, new String(contrasena));
+        } finally {
+            Arrays.fill(contrasena, '\0');
+            Arrays.fill(confirmacion, '\0');
         }
-
-        // Aquí irá la petición al servidor cuando implementes el registro.
-        JOptionPane.showMessageDialog(this, "Los datos son válidos.");
-        Panel.run();
     }
+
+    private void enviarRegistro(String nombre, String apellidos, String correo, String contrasena) {
+        habilitarFormulario(false);
+        new SwingWorker<ResultadoRegistro, Void>() {
+            @Override
+            protected ResultadoRegistro doInBackground() throws IOException {
+                ConexionChat conexion = ConfiguracionServidor.conectar();
+                boolean autenticada = false;
+                try {
+                    Respuesta registro = conexion.pedir("REGISTRAR", nombre, apellidos, correo, contrasena);
+                    if (!registro.correcta()) {
+                        return new ResultadoRegistro(false, registro.aviso(), null);
+                    }
+
+                    try {
+                        Respuesta login = conexion.pedir("LOGIN", correo, contrasena);
+                        autenticada = login.correcta();
+                        return new ResultadoRegistro(true, login.aviso(), autenticada ? conexion : null);
+                    } catch (IOException error) {
+                        return new ResultadoRegistro(true, "Se perdió la conexión al iniciar sesión.", null);
+                    }
+                } finally {
+                    if (!autenticada) {
+                        conexion.close();
+                    }
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ResultadoRegistro resultado = get();
+                    if (!resultado.cuentaCreada()) {
+                        JOptionPane.showMessageDialog(Registro.this, resultado.aviso());
+                        return;
+                    }
+
+                    limpiarFormulario();
+                    if (resultado.sesion() != null) {
+                        abrirPanel.accept(resultado.sesion());
+                    } else {
+                        JOptionPane.showMessageDialog(Registro.this,
+                                "La cuenta se creó. Inicia sesión manualmente.\n" + resultado.aviso());
+                        abrirLogin.run();
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException error) {
+                    JOptionPane.showMessageDialog(Registro.this,
+                            "No se pudo confirmar el registro. Revisa la conexión con el servidor.");
+                } finally {
+                    habilitarFormulario(true);
+                }
+            }
+        }.execute();
+    }
+
+    private void habilitarFormulario(boolean habilitado) {
+        btnCrearCuenta.setEnabled(habilitado);
+        btnRegresar.setEnabled(habilitado);
+        txtNombre.setEditable(habilitado);
+        txtApellidos.setEditable(habilitado);
+        txtCorreo.setEditable(habilitado);
+        txtContrasena.setEditable(habilitado);
+        txtConfirmarContrasena.setEditable(habilitado);
+    }
+
+    private void limpiarFormulario() {
+        txtNombre.setText("");
+        txtApellidos.setText("");
+        txtCorreo.setText("");
+        txtContrasena.setText("");
+        txtConfirmarContrasena.setText("");
+    }
+
+    private record ResultadoRegistro(boolean cuentaCreada, String aviso, ConexionChat sesion) {}
 }
