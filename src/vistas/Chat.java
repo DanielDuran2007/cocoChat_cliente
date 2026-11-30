@@ -22,6 +22,7 @@ public class Chat extends JPanel {
     private static final Color CIAN = new Color(92, 225, 230);
 
     private final boolean grupal;
+    private final Runnable volver;
     private final JLabel correo = dato();
     private final JLabel nombre = dato();
     private final JLabel amigo = dato();
@@ -33,6 +34,7 @@ public class Chat extends JPanel {
     private final JScrollPane scroll;
     private final JTextField texto = new JTextField();
     private final JButton enviar = boton("ENVIAR", VERDE);
+    private final JButton regresar = boton("REGRESAR", NARANJA);
     private final JButton actualizar = boton("ACTUALIZAR", AMARILLO);
     private final JButton invitar = boton("INVITAR", CIAN);
     private final Timer refresco = new Timer(5000, e -> cargar(null));
@@ -40,8 +42,8 @@ public class Chat extends JPanel {
     private ConexionChat sesion;
     private Fila destino;
     private boolean puedeEnviar;
-    private boolean esAmigo;
     private boolean esAdministrador;
+    private boolean saliendo;
     private List<Fila> historialMostrado = List.of();
     private SwingWorker<?, Void> tarea;
 
@@ -50,10 +52,10 @@ public class Chat extends JPanel {
     public Chat(boolean grupal, Runnable volver) {
         super(new BorderLayout(14, 14));
         this.grupal = grupal;
+        this.volver = volver;
         setBackground(Color.WHITE);
         setBorder(new EmptyBorder(20, 30, 20, 30));
 
-        JButton regresar = boton("REGRESAR", NARANJA);
         titulo.setHorizontalAlignment(SwingConstants.CENTER);
         titulo.setFont(titulo.getFont().deriveFont(28f));
         JPanel arriba = new JPanel(new BorderLayout(10, 0));
@@ -87,7 +89,7 @@ public class Chat extends JPanel {
         pie.add(estado, BorderLayout.SOUTH);
         add(pie, BorderLayout.SOUTH);
 
-        regresar.addActionListener(e -> volver.run());
+        regresar.addActionListener(e -> salir());
         actualizar.addActionListener(e -> cargar(null));
         invitar.addActionListener(e -> elegirInvitado());
         enviar.addActionListener(e -> enviarMensaje());
@@ -114,8 +116,8 @@ public class Chat extends JPanel {
     public void abrir(Fila contacto) {
         destino = contacto;
         tarea = null;
+        saliendo = false;
         esAdministrador = false;
-        esAmigo = false;
         puedeEnviar = false;
         titulo.setText(contacto.titulo());
         correo.setText(contacto.detalle());
@@ -178,6 +180,7 @@ public class Chat extends JPanel {
     }
 
     private void cargar(String mensaje) {
+        if (saliendo) return;
         ejecutar((conexion, id) -> {
             Respuesta envio = mensaje == null ? null
                     : conexion.pedir(grupal ? "ENVIAR_GRUPO" : "ENVIAR_PRIVADO", id, mensaje);
@@ -189,13 +192,53 @@ public class Chat extends JPanel {
                 texto.setText("");
             }
             aplicarDatos(vista.datos());
-            mostrarHistorial(puedeEnviar && vista.historial().correcta() ? vista.historial().filas() : List.of());
+            mostrarHistorial((!grupal || puedeEnviar) && vista.historial().correcta()
+                    ? vista.historial().filas() : List.of());
             if (vista.envio() != null && !vista.envio().correcta()) estado.setText(vista.envio().aviso());
             else if (!vista.historial().correcta()) estado.setText(vista.historial().aviso());
             else if (!vista.datos().correcta()) estado.setText(vista.datos().aviso());
             else if (!puedeEnviar) estado.setText(grupal ? "Ya no eres miembro del grupo." : "El usuario está desconectado.");
             else estado.setText(vista.historial().filas().isEmpty() ? "Aún no hay mensajes." : " ");
         });
+    }
+
+    private void salir() {
+        if (grupal || destino == null) {
+            volver.run();
+            return;
+        }
+        saliendo = true;
+        refresco.stop();
+        actualizarControles();
+        if (tarea == null) cerrarChatPrivado();
+    }
+
+    private void cerrarChatPrivado() {
+        ConexionChat conexion = sesion;
+        String id = Integer.toString(destino.id());
+        estado.setText("Cerrando conversación…");
+        new SwingWorker<Respuesta, Void>() {
+            @Override
+            protected Respuesta doInBackground() throws IOException {
+                if (conexion == null) throw new IOException();
+                return conexion.pedir("SALIR_CHAT_PRIVADO", id);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    Respuesta respuesta = get();
+                    if (!respuesta.correcta()) JOptionPane.showMessageDialog(Chat.this, respuesta.aviso());
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException error) {
+                    JOptionPane.showMessageDialog(Chat.this, "No se pudo confirmar el cierre del chat.");
+                } finally {
+                    mostrarHistorial(List.of());
+                    volver.run();
+                }
+            }
+        }.execute();
     }
 
     private void aplicarDatos(Respuesta datos) {
@@ -214,7 +257,7 @@ public class Chat extends JPanel {
             correo.setToolTipText("Correo: " + contacto.detalle());
             nombre.setText(contacto.titulo());
             nombre.setToolTipText("Nombre completo: " + contacto.titulo());
-            esAmigo = datos.aviso().startsWith("AMIGO_");
+            boolean esAmigo = datos.aviso().startsWith("AMIGO_");
             boolean enLinea = datos.aviso().endsWith("_EN_LINEA");
             amigo.setText(esAmigo ? "SÍ" : "NO");
             activo.setText(enLinea ? "SÍ" : "NO");
@@ -281,10 +324,10 @@ public class Chat extends JPanel {
                     puedeEnviar = false;
                     esAdministrador = false;
                     conectados.clear();
-                    if (!grupal && !esAmigo) mostrarHistorial(List.of());
                     estado.setText("Se perdió la conexión. Vuelve a iniciar sesión.");
                 } finally {
-                    if (isShowing() && sesion != null) refresco.start();
+                    if (saliendo) cerrarChatPrivado();
+                    else if (isShowing() && sesion != null) refresco.start();
                     actualizarControles();
                 }
             }
@@ -295,10 +338,11 @@ public class Chat extends JPanel {
     }
 
     private void actualizarControles() {
-        boolean disponible = sesion != null && destino != null && tarea == null;
+        boolean disponible = !saliendo && sesion != null && destino != null && tarea == null;
+        regresar.setEnabled(!saliendo);
         actualizar.setEnabled(disponible);
         enviar.setEnabled(disponible && puedeEnviar);
-        texto.setEditable(puedeEnviar && sesion != null);
+        texto.setEditable(!saliendo && puedeEnviar && sesion != null);
         invitar.setEnabled(disponible && esAdministrador);
     }
 
