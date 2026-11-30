@@ -7,7 +7,11 @@ import javax.swing.border.*;
 
 public class Chat extends JPanel {
 
-    static final Color AMARILLO = new Color(0xFFDD57), BURBUJA = new Color(0xC8D0DA);
+    // Paleta oficial compartida con PanelPrincipal.
+    static final Color NARANJA = new Color(255, 146, 77);
+    static final Color VERDE = new Color(128, 219, 90);
+    static final Color AMARILLO = new Color(255, 221, 89);
+    static final Color CIAN = new Color(92, 225, 230);
 
     private final JLabel nombre = dato(), edad = dato(), amigo = dato(), activo = dato();
     private final JLabel tituloChat = new JLabel("CHAT", SwingConstants.CENTER);
@@ -25,6 +29,7 @@ public class Chat extends JPanel {
         // Encabezado: REGRESAR + CHAT
         JButton btnRegresar = boton("REGRESAR"), btnEnviar = boton("ENVIAR");
         tituloChat.setFont(new Font("SansSerif", Font.BOLD, 30));
+        tituloChat.setForeground(Color.BLACK);
         JPanel arriba = new JPanel(new BorderLayout());
         arriba.setOpaque(false);
         arriba.add(btnRegresar, BorderLayout.WEST);
@@ -44,6 +49,8 @@ public class Chat extends JPanel {
             info.add(Box.createVerticalStrut(10));
         }
         add(info, BorderLayout.WEST);
+        btnRegresar.setBackground(NARANJA);
+        btnEnviar.setBackground(VERDE);
 
         // Mensajes (derecha)
         mensajes.setLayout(new BoxLayout(mensajes, BoxLayout.Y_AXIS));
@@ -132,7 +139,7 @@ public class Chat extends JPanel {
             protected void paintComponent(Graphics g) {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(BURBUJA);
+                g2.setColor(mio ? AMARILLO : CIAN);
                 int arco = Math.min(getHeight(), 36);
                 g2.fillRoundRect(0, 0, getWidth(), getHeight(), arco, arco);
                 g2.dispose();
