@@ -10,6 +10,7 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.concurrent.ExecutionException;
 import javax.swing.Box;
 import javax.swing.BorderFactory;
@@ -23,7 +24,7 @@ import javax.swing.SwingWorker;
 import protocolo.Protocolo.Respuesta;
 
 /**
- * Recuperación de credenciales (se llega aquí tras 3 contraseñas incorrectas).
+ * Recuperación de credenciales con los datos de la cuenta.
  *
  * Usa los mismos datos que pide Registro (nombre, apellidos y correo):
  *   Paso 1: el usuario escribe correo, nombre y apellidos.
@@ -48,6 +49,7 @@ public class RecuperarCredenciales extends JPanel {
     private final JButton btnVerificar = new JButton("Verificar datos");
     private final JButton btnCambiar = new JButton("Cambiar contraseña");
     private final JButton btnRegistro = new JButton("Registrarme de nuevo");
+    private final JButton btnRegresar = new JButton("REGRESAR");
     private final JLabel estado = new JLabel(" ", SwingConstants.CENTER);
     private final JPanel panelNueva = new JPanel(new GridBagLayout());
 
@@ -77,7 +79,7 @@ public class RecuperarCredenciales extends JPanel {
         actualizarControles();
     }
 
-    /** LogIn lo llama al mostrar esta pantalla: deja todo en blanco. */
+    /** Limpia los datos al salir de la pantalla. */
     public void limpiar() {
         campoCorreo.setText("");
         campoNombre.setText("");
@@ -93,7 +95,6 @@ public class RecuperarCredenciales extends JPanel {
         JPanel cabecera = new JPanel(new BorderLayout());
         cabecera.setOpaque(false);
 
-        JButton btnRegresar = new JButton("REGRESAR");
         estilo(btnRegresar, AMARILLO, 14f);
         btnRegresar.setPreferredSize(new Dimension(130, 50));
         btnRegresar.addActionListener(e -> { limpiar(); volverLogin.run(); });
@@ -170,48 +171,54 @@ public class RecuperarCredenciales extends JPanel {
     // ---------- Lógica ----------
 
     private void verificar() {
-        String correo = campoCorreo.getText().trim();
-        String nombre = campoNombre.getText().trim();
-        String apellidos = campoApellidos.getText().trim();
+        String correo = campoCorreo.getText().strip();
+        String nombre = campoNombre.getText().strip();
+        String apellidos = campoApellidos.getText().strip();
 
-        if (nombre.isEmpty() || apellidos.isEmpty()) {
-            estado.setText("Escribe tu nombre y apellidos.");
+        if (nombre.isEmpty() || apellidos.isEmpty() || nombre.length() > 100 || apellidos.length() > 100) {
+            estado.setText("Escribe tu nombre y apellidos (hasta 100 caracteres cada uno).");
             return;
         }
-        if (!correo.matches("[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+")) {
+        if (correo.length() > 254 || !correo.matches("[^\\s@]+@[^\\s@.]+(?:\\.[^\\s@.]+)+")) {
             estado.setText("Correo inválido.");
             return;
         }
         enviar("RECUPERAR_VERIFICAR", new String[] {correo, nombre, apellidos}, resultado -> {
             verificado = resultado.correcto();
-            estado.setText(resultado.correcto()
-                    ? "Datos correctos. Escribe tu nueva contraseña."
-                    : resultado.aviso());
-            actualizarControles();
+            estado.setText(resultado.aviso());
+            if (verificado) {
+                actualizarControles();
+                campoNueva.requestFocusInWindow();
+            }
         });
     }
 
     private void cambiar() {
-        String nueva = new String(campoNueva.getPassword());
-        String confirmacion = new String(campoConfirmar.getPassword());
-
-        // Mismas reglas que Registro
-        if (nueva.length() < 8) {
-            estado.setText("La contraseña debe tener al menos 8 caracteres.");
-            return;
-        }
-        if (!nueva.equals(confirmacion)) {
-            estado.setText("Las contraseñas no coinciden.");
-            return;
+        char[] nueva = campoNueva.getPassword();
+        char[] confirmacion = campoConfirmar.getPassword();
+        String contrasena;
+        try {
+            if (nueva.length < 8 || nueva.length > 128) {
+                estado.setText("La contraseña debe tener de 8 a 128 caracteres.");
+                return;
+            }
+            if (!Arrays.equals(nueva, confirmacion)) {
+                estado.setText("Las contraseñas no coinciden.");
+                return;
+            }
+            contrasena = new String(nueva);
+        } finally {
+            Arrays.fill(nueva, '\0');
+            Arrays.fill(confirmacion, '\0');
         }
         // Se reenvían los datos verificados para que el servidor los vuelva a comprobar.
         enviar("RECUPERAR_CAMBIAR", new String[] {
-                campoCorreo.getText().trim(), campoNombre.getText().trim(),
-                campoApellidos.getText().trim(), nueva}, resultado -> {
+                campoCorreo.getText().strip(), campoNombre.getText().strip(),
+                campoApellidos.getText().strip(), contrasena}, resultado -> {
             estado.setText(resultado.aviso());
             if (resultado.correcto()) {
                 javax.swing.JOptionPane.showMessageDialog(this,
-                        "Contraseña actualizada. Ya puedes iniciar sesión.");
+                        resultado.aviso());
                 limpiar();
                 volverLogin.run();
             }
@@ -256,13 +263,14 @@ public class RecuperarCredenciales extends JPanel {
 
     private void actualizarControles() {
         btnVerificar.setEnabled(!ocupado && !verificado);
-        campoCorreo.setEditable(!verificado);
-        campoNombre.setEditable(!verificado);
-        campoApellidos.setEditable(!verificado);
+        campoCorreo.setEditable(!ocupado && !verificado);
+        campoNombre.setEditable(!ocupado && !verificado);
+        campoApellidos.setEditable(!ocupado && !verificado);
         campoNueva.setEnabled(verificado && !ocupado);
         campoConfirmar.setEnabled(verificado && !ocupado);
         btnCambiar.setEnabled(verificado && !ocupado);
         btnRegistro.setEnabled(!ocupado);
+        btnRegresar.setEnabled(!ocupado);
     }
 
     // ---------- Estilo (igual que LogIn/Registro) ----------

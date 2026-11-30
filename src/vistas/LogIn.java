@@ -35,6 +35,7 @@ public class LogIn extends JPanel {
     private JLabel etiquetaContrasena;
     private JPasswordField campoContrasena;
     private JButton botonIniciarSesion;
+    private final JButton botonRecuperar = new JButton("Olvidé mi contraseña");
 
     private static final int MAX_INTENTOS = 3;
 
@@ -73,6 +74,13 @@ public class LogIn extends JPanel {
         botonIniciarSesion = new JButton("Iniciar sesión");
         darEstiloBoton(botonIniciarSesion, COLOR_VERDE, new Font("Arial", Font.PLAIN, 20));
         botonIniciarSesion.setPreferredSize(new Dimension(240, 50));
+        darEstiloBoton(botonRecuperar, COLOR_AMARILLO, new Font("Arial", Font.PLAIN, 16));
+        botonRecuperar.setPreferredSize(new Dimension(240, 42));
+        botonRecuperar.addActionListener(e -> {
+            reiniciarIntentos();
+            campoContrasena.setText("");
+            irRecuperar.run();
+        });
         
         //FUNCIONAMIENTO DE BOTÓN:
         botonIniciarSesion.addActionListener(e -> iniciarSesion());
@@ -119,6 +127,9 @@ public class LogIn extends JPanel {
         posicion.anchor = GridBagConstraints.CENTER;
         posicion.insets = new Insets(25, 80, 8, 80);
         panelFormulario.add(botonIniciarSesion, posicion);
+        posicion.gridy = 5;
+        posicion.insets = new Insets(0, 80, 8, 80);
+        panelFormulario.add(botonRecuperar, posicion);
 
         add(panelFormulario, BorderLayout.CENTER);
     }
@@ -151,6 +162,7 @@ public class LogIn extends JPanel {
         }
 
         botonIniciarSesion.setEnabled(false);
+        botonRecuperar.setEnabled(false);
         botonRegresar.setEnabled(false);
         new SwingWorker<ResultadoLogin, Void>() {
             @Override
@@ -185,6 +197,7 @@ public class LogIn extends JPanel {
                     JOptionPane.showMessageDialog(LogIn.this, "No se pudo iniciar sesión. Revisa la conexión con el servidor.");
                 } finally {
                     botonIniciarSesion.setEnabled(true);
+                    botonRecuperar.setEnabled(true);
                     botonRegresar.setEnabled(true);
                 }
             }
