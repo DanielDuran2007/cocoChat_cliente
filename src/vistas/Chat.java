@@ -10,6 +10,7 @@ public class Chat extends JPanel {
     static final Color AMARILLO = new Color(0xFFDD57), BURBUJA = new Color(0xC8D0DA);
 
     private final JLabel nombre = dato(), edad = dato(), amigo = dato(), activo = dato();
+    private final JLabel tituloChat = new JLabel("CHAT", SwingConstants.CENTER);
     private final JPanel mensajes = new JPanel();
     private final JScrollPane scroll;
     private final JTextField txt = new JTextField();
@@ -23,12 +24,11 @@ public class Chat extends JPanel {
 
         // Encabezado: REGRESAR + CHAT
         JButton btnRegresar = boton("REGRESAR"), btnEnviar = boton("ENVIAR");
-        JLabel titulo = new JLabel("CHAT", SwingConstants.CENTER);
-        titulo.setFont(new Font("SansSerif", Font.BOLD, 40));
+        tituloChat.setFont(new Font("SansSerif", Font.BOLD, 30));
         JPanel arriba = new JPanel(new BorderLayout());
         arriba.setOpaque(false);
         arriba.add(btnRegresar, BorderLayout.WEST);
-        arriba.add(titulo);
+        arriba.add(tituloChat);
         arriba.add(Box.createRigidArea(new Dimension(btnRegresar.getPreferredSize().width, 1)), BorderLayout.EAST);
         add(arriba, BorderLayout.NORTH);
 
@@ -72,7 +72,7 @@ public class Chat extends JPanel {
 
         btnRegresar.addActionListener(e -> {
             if (alRegresar != null) alRegresar.run();
-            irAlPanelPrincipal();
+            else irAlPanelPrincipal();
         });
         btnEnviar.addActionListener(e -> enviar());
         txt.addActionListener(e -> enviar());
@@ -86,10 +86,22 @@ public class Chat extends JPanel {
 
     /** Abre el chat vacio con un usuario y llena sus datos. */
     public void abrirChat(String nom, String ed, boolean esAmigo, boolean estaActivo) {
+        tituloChat.setText("CHAT CON " + nom.toUpperCase());
         nombre.setText(nom);
         edad.setText(ed);
         setEsAmigo(esAmigo);
         setActivo(estaActivo);
+        txt.setText("");
+        limpiar();
+    }
+
+    /** Abre una conversación de grupo desde la lista del panel principal. */
+    public void abrirChat(String titulo) {
+        tituloChat.setText(titulo == null || titulo.isBlank() ? "CHAT" : titulo.toUpperCase());
+        nombre.setText(titulo == null ? "Grupo" : titulo);
+        edad.setText("—");
+        amigo.setText("—");
+        activo.setText("—");
         txt.setText("");
         limpiar();
     }
@@ -140,8 +152,10 @@ public class Chat extends JPanel {
         mensajes.revalidate();
         mensajes.repaint();
         SwingUtilities.invokeLater(() -> {
-            JScrollBar b = scroll.getVerticalScrollBar();
-            b.setValue(b.getMaximum());
+            mensajes.revalidate();
+            mensajes.repaint();
+            JScrollBar barra = scroll.getVerticalScrollBar();
+            barra.setValue(barra.getMaximum());
         });
     }
 
