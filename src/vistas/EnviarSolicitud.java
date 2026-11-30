@@ -13,11 +13,7 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -28,12 +24,13 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import protocolo.Protocolo.Fila;
 import protocolo.Protocolo.Respuesta;
 
 /**
  * Pantalla "Enviar solicitud de amistad".
- * Muestra la lista de usuarios registrados disponibles y permite enviarles
+ * Muestra la lista de usuarios conectados disponibles y permite enviarles
  * una solicitud de amistad al servidor mediante la acción SOLICITAR.
  */
 public class EnviarSolicitud extends JPanel {
@@ -46,16 +43,15 @@ public class EnviarSolicitud extends JPanel {
     private static final int ANCHO_BOTON_ENVIAR = 110;
     private static final int ANCHO_BOTON_REGRESAR = 130;
 
-    private static final String[] VOCALES_BUSQUEDA = {"@", ".", "a", "e", "i", "o", "u"};
-
     private final Runnable volver;
     private final JPanel listaUsuarios = new JPanel(new GridBagLayout());
     private final JLabel estado = new JLabel(" ", SwingConstants.CENTER);
     private final List<JButton> botonesEnviar = new ArrayList<>();
-    private final Set<Integer> solicitudesEnviadas = new HashSet<>();
+    private final Timer refresco = new Timer(5000, e -> cargarUsuarios());
 
     private ConexionChat conexion;
     private boolean ocupado;
+    private List<Fila> usuariosMostrados = List.of();
 
     public EnviarSolicitud() {
         this(() -> {});
@@ -73,16 +69,19 @@ public class EnviarSolicitud extends JPanel {
         add(crearCentro(), BorderLayout.CENTER);
         add(estado, BorderLayout.SOUTH);
 
-        // Carga datos de ejemplo inicialmente (mientras no se haya iniciado sesión)
-        mostrarVistaPrevia();
+        estado.setText("Inicia sesión para cargar los usuarios del servidor.");
 
         // CardLayout avisa cada vez que esta pantalla se muestra.
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentShown(ComponentEvent evento) {
-                if (conexion != null) {
-                    cargarUsuarios();
-                }
+                refresco.start();
+                cargarUsuarios();
+            }
+
+            @Override
+            public void componentHidden(ComponentEvent evento) {
+                refresco.stop();
             }
         });
     }
@@ -90,16 +89,18 @@ public class EnviarSolicitud extends JPanel {
     /** Se llama después de un LOGIN o REGISTRO exitoso con la misma conexión autenticada. */
     public void iniciarSesion(ConexionChat conexionAutenticada) {
         this.conexion = conexionAutenticada;
-        this.solicitudesEnviadas.clear();
-        cargarUsuarios();
+        ocupado = false;
+        mostrarUsuarios(List.of());
+        estado.setText(" ");
     }
 
-    /** Limpia la sesión y regresa a la vista previa al cerrar sesión. */
+    /** Limpia la lista al cerrar sesión. */
     public void finalizarSesion() {
         this.conexion = null;
         this.ocupado = false;
-        this.solicitudesEnviadas.clear();
-        mostrarVistaPrevia();
+        refresco.stop();
+        mostrarUsuarios(List.of());
+        estado.setText("Inicia sesión para cargar los usuarios del servidor.");
     }
 
     private JPanel crearCabecera() {
@@ -111,7 +112,6 @@ public class EnviarSolicitud extends JPanel {
         btnRegresar.setPreferredSize(new Dimension(ANCHO_BOTON_REGRESAR, 48));
         btnRegresar.addActionListener(e -> {
             volver.run();
-            irAlPanelPrincipal();
         });
 
         JPanel izquierda = new JPanel(new GridBagLayout());
@@ -134,7 +134,7 @@ public class EnviarSolicitud extends JPanel {
 
         JPanel columna = new JPanel(new BorderLayout(0, 14));
         columna.setOpaque(false);
-        columna.setPreferredSize(new Dimension(370, 360));
+        columna.setPreferredSize(new Dimension(460, 420));
 
         JLabel subtitulo = new JLabel("Lista de usuarios", SwingConstants.CENTER);
         subtitulo.setFont(new Font("Arial", Font.BOLD, 22));
@@ -143,11 +143,11 @@ public class EnviarSolicitud extends JPanel {
 
         listaUsuarios.setBackground(Color.WHITE);
 
-        JScrollPane scroll = new JScrollPane(listaUsuarios);
+        JScrollPane scroll = new JScrollPane(listaUsuarios, JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
+                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(Color.WHITE);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         columna.add(scroll, BorderLayout.CENTER);
 
         GridBagConstraints c = new GridBagConstraints();
@@ -174,20 +174,7 @@ public class EnviarSolicitud extends JPanel {
         boton.setBorder(BorderFactory.createLineBorder(Color.BLACK, 2));
     }
 
-    private void mostrarVistaPrevia() {
-        List<Fila> ejemplo = List.of(
-                new Fila(1, "USUARIO", ""),
-                new Fila(2, "USUARIO", ""),
-                new Fila(3, "USUARIO", ""),
-                new Fila(4, "USUARIO", ""),
-                new Fila(5, "USUARIO", ""),
-                new Fila(6, "USUARIO", "")
-        );
-        mostrarUsuarios(ejemplo);
-        estado.setText("Inicia sesión para cargar los usuarios del servidor.");
-    }
-
-    /** Consulta en segundo plano la lista de usuarios registrados que aún no son amigos. */
+    /** Consulta los usuarios conectados que pueden recibir una solicitud. */
     public void cargarUsuarios() {
         ConexionChat sesion = conexion;
         if (sesion == null || ocupado) {
@@ -196,69 +183,45 @@ public class EnviarSolicitud extends JPanel {
 
         ocupado = true;
         actualizarControles();
-        estado.setText("Cargando usuarios…");
-
-        new SwingWorker<List<Fila>, Void>() {
+        new SwingWorker<Respuesta, Void>() {
             @Override
-            protected List<Fila> doInBackground() throws IOException {
-                Map<Integer, Fila> encontrados = new LinkedHashMap<>();
-
-                // El servidor busca por coincidencia en nombre o correo.
-                // todo correo válido contiene '@' y '.', por lo que "@" devuelve todos los usuarios.
-                for (String criterio : VOCALES_BUSQUEDA) {
-                    Respuesta r = sesion.pedir("BUSCAR", criterio);
-                    if (r.correcta()) {
-                        for (Fila fila : r.filas()) {
-                            encontrados.putIfAbsent(fila.id(), fila);
-                        }
-                    }
-                    if (!encontrados.isEmpty() && "@".equals(criterio)) {
-                        break;
-                    }
-                }
-
-                // Se excluyen quienes ya son amigos o ya enviaron una solicitud pendiente
-                Respuesta amigos = sesion.pedir("AMIGOS");
-                if (amigos.correcta()) {
-                    for (Fila amigo : amigos.filas()) {
-                        encontrados.remove(amigo.id());
-                    }
-                }
-
-                Respuesta pendientes = sesion.pedir("SOLICITUDES");
-                if (pendientes.correcta()) {
-                    for (Fila pendiente : pendientes.filas()) {
-                        encontrados.remove(pendiente.id());
-                    }
-                }
-
-                return new ArrayList<>(encontrados.values());
+            protected Respuesta doInBackground() throws IOException {
+                return sesion.pedir("CANDIDATOS_AMISTAD");
             }
 
             @Override
             protected void done() {
-                ocupado = false;
-                if (sesion == conexion) {
-                    try {
-                        List<Fila> usuarios = get();
-                        mostrarUsuarios(usuarios);
+                if (sesion != conexion) return;
+                try {
+                    Respuesta respuesta = get();
+                    if (respuesta.correcta()) {
+                        List<Fila> usuarios = respuesta.filas();
+                        if (!usuarios.equals(usuariosMostrados)) mostrarUsuarios(usuarios);
                         estado.setText(usuarios.isEmpty()
-                                ? "No hay usuarios disponibles para enviar solicitud."
-                                : "Usuarios disponibles: " + usuarios.size());
-                    } catch (InterruptedException error) {
-                        Thread.currentThread().interrupt();
-                    } catch (ExecutionException error) {
-                        estado.setText("Se perdió la conexión. Vuelve a iniciar sesión.");
-                        conexion = null;
+                                ? "No hay usuarios conectados disponibles para enviar solicitud."
+                                : "Usuarios conectados disponibles: " + usuarios.size());
+                    } else {
+                        mostrarUsuarios(List.of());
+                        estado.setText(respuesta.aviso());
                     }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException error) {
+                    estado.setText("Se perdió la conexión. Vuelve a iniciar sesión.");
+                    conexion = null;
+                    refresco.stop();
+                    mostrarUsuarios(List.of());
+                } finally {
+                    ocupado = false;
+                    actualizarControles();
                 }
-                actualizarControles();
             }
         }.execute();
     }
 
     /** Dibuja las filas con el nombre del usuario a la izquierda y el botón ENVIAR a la derecha. */
     public void mostrarUsuarios(List<Fila> usuarios) {
+        usuariosMostrados = List.copyOf(usuarios);
         listaUsuarios.removeAll();
         botonesEnviar.clear();
 
@@ -285,9 +248,8 @@ public class EnviarSolicitud extends JPanel {
                     BorderFactory.createEmptyBorder(0, 10, 0, 10)
             ));
 
-            boolean yaEnviada = solicitudesEnviadas.contains(usuario.id());
-            JButton btnEnviar = new JButton(yaEnviada ? "ENVIADA" : "ENVIAR");
-            btnEnviar.setBackground(yaEnviada ? Color.LIGHT_GRAY : VERDE);
+            JButton btnEnviar = new JButton("ENVIAR");
+            btnEnviar.setBackground(VERDE);
             btnEnviar.setForeground(Color.BLACK);
             btnEnviar.setFont(new Font("Arial", Font.PLAIN, 14));
             btnEnviar.setPreferredSize(new Dimension(ANCHO_BOTON_ENVIAR, ALTO_FILA));
@@ -295,11 +257,10 @@ public class EnviarSolicitud extends JPanel {
             btnEnviar.setOpaque(true);
             btnEnviar.setContentAreaFilled(true);
             btnEnviar.setFocusPainted(false);
-            btnEnviar.setEnabled(!yaEnviada);
             btnEnviar.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             btnEnviar.setBorder(BorderFactory.createMatteBorder(bordeSuperior, 2, 2, 2, Color.BLACK));
 
-            btnEnviar.addActionListener(e -> enviarSolicitud(usuario, btnEnviar));
+            btnEnviar.addActionListener(e -> enviarSolicitud(usuario));
             botonesEnviar.add(btnEnviar);
 
             c.gridx = 0;
@@ -327,7 +288,7 @@ public class EnviarSolicitud extends JPanel {
         listaUsuarios.repaint();
     }
 
-    private void enviarSolicitud(Fila usuario, JButton boton) {
+    private void enviarSolicitud(Fila usuario) {
         ConexionChat sesion = conexion;
         if (sesion == null) {
             JOptionPane.showMessageDialog(this,
@@ -350,45 +311,34 @@ public class EnviarSolicitud extends JPanel {
 
             @Override
             protected void done() {
-                ocupado = false;
-                if (sesion == conexion) {
-                    try {
-                        Respuesta respuesta = get();
-                        estado.setText(respuesta.aviso());
-                        JOptionPane.showMessageDialog(EnviarSolicitud.this, respuesta.aviso());
-                        if (respuesta.correcta()) {
-                            solicitudesEnviadas.add(usuario.id());
-                            boton.setText("ENVIADA");
-                            boton.setBackground(Color.LIGHT_GRAY);
-                            boton.setEnabled(false);
-                        }
-                    } catch (InterruptedException error) {
-                        Thread.currentThread().interrupt();
-                    } catch (ExecutionException error) {
-                        conexion = null;
-                        estado.setText("Se perdió la conexión. Vuelve a iniciar sesión.");
-                        JOptionPane.showMessageDialog(EnviarSolicitud.this,
-                                "Se perdió la conexión con el servidor. Vuelve a iniciar sesión.");
+                if (sesion != conexion) return;
+                try {
+                    Respuesta respuesta = get();
+                    estado.setText(respuesta.aviso());
+                    if (respuesta.correcta()) {
+                        mostrarUsuarios(usuariosMostrados.stream().filter(f -> f.id() != usuario.id()).toList());
                     }
+                    JOptionPane.showMessageDialog(EnviarSolicitud.this, respuesta.aviso());
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException error) {
+                    conexion = null;
+                    refresco.stop();
+                    mostrarUsuarios(List.of());
+                    estado.setText("Se perdió la conexión. Vuelve a iniciar sesión.");
+                    JOptionPane.showMessageDialog(EnviarSolicitud.this,
+                            "Se perdió la conexión con el servidor. Vuelve a iniciar sesión.");
+                } finally {
+                    ocupado = false;
+                    actualizarControles();
                 }
-                actualizarControles();
             }
         }.execute();
     }
 
     private void actualizarControles() {
         for (JButton boton : botonesEnviar) {
-            if (!"ENVIADA".equals(boton.getText())) {
-                boton.setEnabled(!ocupado);
-            }
-        }
-    }
-
-    /** Si el constructor sin parámetros fue usado, busca el CardLayout padre para volver a PANEL_PRINCIPAL. */
-    private void irAlPanelPrincipal() {
-        java.awt.Container padre = getParent();
-        if (padre != null && padre.getLayout() instanceof java.awt.CardLayout cardLayout) {
-            cardLayout.show(padre, "PANEL_PRINCIPAL");
+            boton.setEnabled(conexion != null && !ocupado);
         }
     }
 }

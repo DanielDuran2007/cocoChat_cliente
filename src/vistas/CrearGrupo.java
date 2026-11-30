@@ -12,7 +12,6 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -33,12 +32,13 @@ import protocolo.Protocolo.Respuesta;
 /**
  * Pantalla "Crear nuevo grupo".
  * Mínimo 3 personas: creador y dos invitados.
- * El servidor solo permite agregar a usuarios que ya son amigos.
+ * La pantalla permite seleccionar amigos y el servidor les envía invitaciones.
  */
 
 public class CrearGrupo extends JPanel {
 
     private static final int MIN_INVITADOS = 2;
+    private static final int MAX_INVITADOS = 4;
     private static final int MAX_NOMBRE = 80; // mismo límite que el servidor
 
     private static final Color AMARILLO = new Color(255, 221, 89);
@@ -132,11 +132,11 @@ public class CrearGrupo extends JPanel {
         columna.add(crearSubtitulo("Invitar usuarios"), BorderLayout.NORTH);
 
         listaUsuarios.setBackground(Color.WHITE);
-        JScrollPane scroll = new JScrollPane(listaUsuarios);
+        JScrollPane scroll = new JScrollPane(listaUsuarios, JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
+                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(Color.WHITE);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         columna.add(scroll, BorderLayout.CENTER);
         return columna;
     }
@@ -303,6 +303,10 @@ public class CrearGrupo extends JPanel {
             boton.setText("INVITAR");
             boton.setBackground(NARANJA);
         } else {
+            if (invitados.size() >= MAX_INVITADOS) {
+                estado.setText("Puedes invitar hasta cuatro amigos al crear el grupo.");
+                return;
+            }
             invitados.add(id);
             boton.setText("QUITAR");
             boton.setBackground(Color.LIGHT_GRAY);
@@ -357,64 +361,21 @@ public class CrearGrupo extends JPanel {
                     conexion = null;
                     actualizarControles();
                     JOptionPane.showMessageDialog(CrearGrupo.this,
-                            "Se perdió la conexión. Al volver a iniciar sesión, revisa si el "
-                            + "grupo quedó incompleto.");
+                            "No se pudo confirmar la creación. Revisa tus grupos al volver a iniciar sesión.");
                 }
             }
         }.execute();
     }
 
-    /**
-     * El servidor crea el grupo y agrega miembros en peticiones separadas.
-     * Como CREAR_GRUPO no devuelve el ID, se compara la lista antes y después.
-     */
     private static Resultado enviarGrupo(ConexionChat sesion, String nombre,
             List<Integer> seleccion) throws IOException {
-        Respuesta antes = sesion.pedir("GRUPOS");
-        if (!antes.correcta()) {
-            return new Resultado(false, antes.aviso());
-        }
-        Set<Integer> anteriores = new HashSet<>();
-        antes.filas().forEach(fila -> anteriores.add(fila.id()));
-
-        Respuesta creacion = sesion.pedir("CREAR_GRUPO", nombre, "");
-        if (!creacion.correcta()) {
-            return new Resultado(false, creacion.aviso());
-        }
-
-        Respuesta despues = sesion.pedir("GRUPOS");
-        int grupo = despues.filas().stream()
-                .filter(f -> !anteriores.contains(f.id()) && f.titulo().equals(nombre))
-                .mapToInt(Fila::id)
-                .max()
-                .orElse(-1);
-        if (grupo == -1) {
-            return new Resultado(false,
-                    "El grupo se creó, pero no se pudo identificar para agregar a los miembros.");
-        }
-
-        String idGrupo = String.valueOf(grupo);
-        int agregados = 0;
-        String fallo = "";
-        for (int usuario : seleccion) {
-            Respuesta r = sesion.pedir("AGREGAR_MIEMBRO", idGrupo, String.valueOf(usuario));
-            if (r.correcta()) {
-                agregados++;
-            } else {
-                fallo = r.aviso();
-            }
-        }
-
-        // Si no se llegó a tres personas, se deshace el grupo.
-        if (agregados < MIN_INVITADOS) {
-            Respuesta borrado = sesion.pedir("ELIMINAR_GRUPO", idGrupo);
-            return new Resultado(false, "No se pudo reunir a tres personas. " + fallo
-                    + (borrado.correcta() ? "" : " Además, no se pudo eliminar el grupo incompleto."));
-        }
-        if (agregados < seleccion.size()) {
-            return new Resultado(true, "Grupo creado, pero no se pudo agregar a "
-                    + (seleccion.size() - agregados) + " usuario(s).");
-        }
-        return new Resultado(true, "Grupo creado correctamente.");
+        List<String> campos = new ArrayList<>();
+        campos.add(nombre);
+        campos.add(""); // Campo reservado por el protocolo.
+        seleccion.forEach(id -> campos.add(Integer.toString(id)));
+        Respuesta respuesta = sesion.pedir("CREAR_GRUPO", campos.toArray(String[]::new));
+        return new Resultado(respuesta.correcta(), respuesta.correcta()
+                ? "Grupo creado. Se enviaron las invitaciones."
+                : respuesta.aviso());
     }
 }

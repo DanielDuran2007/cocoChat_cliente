@@ -7,10 +7,13 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
@@ -31,6 +34,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.Timer;
 import protocolo.Protocolo.Fila;
 import protocolo.Protocolo.Respuesta;
 
@@ -102,6 +106,7 @@ public class PanelPrincipal extends JPanel {
 
     private final JLabel estado = new JLabel("Inicia sesión para cargar las listas.");
     private final JButton btnActualizar = new JButton("Actualizar");
+    private final Timer refresco = new Timer(8000, e -> actualizarListas());
     private ConexionChat conexion;
     private SwingWorker<Listas, Void> carga;
     private SwingWorker<Respuesta, Void> cambioFila;
@@ -113,6 +118,7 @@ public class PanelPrincipal extends JPanel {
 
     public PanelPrincipal() {
         super(new BorderLayout(10, 10));
+        setPreferredSize(new Dimension(900, 620));
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
 
         JLabel titulo = new JLabel("Panel principal");
@@ -150,6 +156,17 @@ public class PanelPrincipal extends JPanel {
         add(pie, BorderLayout.SOUTH);
         btnActualizar.setEnabled(false);
         btnActualizar.addActionListener(e -> actualizarListas());
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent evento) {
+                if (conexion != null) refresco.start();
+            }
+
+            @Override
+            public void componentHidden(ComponentEvent evento) {
+                refresco.stop();
+            }
+        });
     }
 
     /** Conecta los botones con el CardLayout y entrega al Chat la fila elegida. */
@@ -167,11 +184,13 @@ public class PanelPrincipal extends JPanel {
             conexion = conexionAutenticada;
         }
         actualizarListas();
+        if (isShowing()) refresco.start();
     }
 
     /** Limpia las listas al salir. El dueño de la sesión cierra el socket. */
     public void finalizarSesion() {
         conexion = null;
+        refresco.stop();
         cambioFila = null;
         if (carga != null) {
             SwingWorker<Listas, Void> anterior = carga;
@@ -258,6 +277,7 @@ public class PanelPrincipal extends JPanel {
     }
 
     private void llenar(DefaultListModel<Fila> modelo, List<Fila> datos) {
+        if (Collections.list(modelo.elements()).equals(datos)) return;
         modelo.clear();
         modelo.addAll(datos);
     }

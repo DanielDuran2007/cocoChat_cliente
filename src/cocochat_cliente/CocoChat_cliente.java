@@ -59,9 +59,15 @@ public class CocoChat_cliente {
                     paginas.show(contenido, "CHAT");
                 });
         contenido.add(panelPrincipal, "PANEL_PRINCIPAL");
-        contenido.add(new Solicitudes(), "SOLICITUDES");
+        Runnable volverAlPanel = () -> {
+            panelPrincipal.actualizarListas();
+            paginas.show(contenido, "PANEL_PRINCIPAL");
+        };
+        Solicitudes solicitudes = new Solicitudes(volverAlPanel);
+        contenido.add(solicitudes, "SOLICITUDES");
         contenido.add(chat, "CHAT");
-        contenido.add(new EnviarSolicitud(), "ENVIAR_SOLICITUD");
+        EnviarSolicitud enviarSolicitud = new EnviarSolicitud(volverAlPanel);
+        contenido.add(enviarSolicitud, "ENVIAR_SOLICITUD");
         CrearGrupo crearGrupo = new CrearGrupo(
                 () -> paginas.show(contenido, "PANEL_PRINCIPAL"),
                 () -> {
@@ -81,6 +87,8 @@ public class CocoChat_cliente {
                 }
             });
             panelPrincipal.iniciarSesion(conexion);
+            solicitudes.iniciarSesion(conexion);
+            enviarSolicitud.iniciarSesion(conexion);
             crearGrupo.iniciarSesion(conexion);
             visor.iniciarSesion(conexion);
             paginas.show(contenido, "PANEL_PRINCIPAL");

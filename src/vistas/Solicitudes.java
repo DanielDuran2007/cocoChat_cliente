@@ -1,5 +1,6 @@
 package vistas;
 
+import cocochat_cliente.ConexionChat;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -8,7 +9,12 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.JButton;
@@ -16,7 +22,10 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.SwingConstants;
+import javax.swing.SwingWorker;
 import javax.swing.border.Border;
+import protocolo.Protocolo.Fila;
+import protocolo.Protocolo.Respuesta;
 
 /**
  * Interfaz gráfica de la pantalla "Solicitudes".
@@ -35,10 +44,13 @@ public class Solicitudes extends JPanel {
     private final Runnable volver;
     private final JPanel listaAmistad = new JPanel(new GridBagLayout());
     private final JPanel listaGrupos = new JPanel(new GridBagLayout());
+    private final JLabel estado = new JLabel(" ");
+    private final JButton actualizar = new JButton("Actualizar");
+    private final List<JButton> acciones = new ArrayList<>();
+    private ConexionChat conexion;
+    private SwingWorker<Listas, Void> consulta;
 
-    public Solicitudes() {
-        this(() -> {});
-    }
+    private record Listas(Respuesta amistad, Respuesta grupos, Respuesta cambio) {}
 
     public Solicitudes(Runnable volver) {
         super(new BorderLayout(0, 18));
@@ -51,15 +63,27 @@ public class Solicitudes extends JPanel {
         add(crearCabecera(), BorderLayout.NORTH);
         add(crearContenido(), BorderLayout.CENTER);
 
-        // Datos de ejemplo visibles en el diseño base
-        cargarSolicitudesAmistad(List.of(
-                "USUARIO 1", "USUARIO 2", "USUARIO 3",
-                "USUARIO 4", "USUARIO 5", "USUARIO 6"
-        ));
-        cargarInvitacionesGrupo(List.of(
-                "GRUPO 1", "GRUPO 2", "GRUPO 3",
-                "GRUPO 4", "GRUPO 5", "GRUPO 6"
-        ));
+        JPanel pie = new JPanel(new BorderLayout(8, 0));
+        pie.add(estado, BorderLayout.CENTER);
+        pie.add(actualizar, BorderLayout.EAST);
+        add(pie, BorderLayout.SOUTH);
+        actualizar.setEnabled(false);
+        actualizar.addActionListener(e -> cargar(null, 0));
+        addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentShown(ComponentEvent evento) {
+                cargar(null, 0);
+            }
+        });
+    }
+
+    public void iniciarSesion(ConexionChat sesion) {
+        conexion = sesion;
+        consulta = null;
+        acciones.clear();
+        llenarLista(listaAmistad, List.of(), false);
+        llenarLista(listaGrupos, List.of(), true);
+        actualizarControles();
     }
 
     private JPanel crearCabecera() {
@@ -126,38 +150,29 @@ public class Solicitudes extends JPanel {
 
         contenedorLista.setBackground(Color.WHITE);
 
-        JScrollPane scroll = new JScrollPane(contenedorLista);
+        JScrollPane scroll = new JScrollPane(contenedorLista, JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
+                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.getViewport().setBackground(Color.WHITE);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
-        scroll.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
         columna.add(scroll, BorderLayout.CENTER);
 
         return columna;
     }
 
-    /** Llena visualmente la lista de solicitudes de amistad. */
-    public void cargarSolicitudesAmistad(List<String> usuarios) {
-        llenarLista(listaAmistad, usuarios);
-    }
-
-    /** Llena visualmente la lista de invitaciones de grupo. */
-    public void cargarInvitacionesGrupo(List<String> grupos) {
-        llenarLista(listaGrupos, grupos);
-    }
-
-    private void llenarLista(JPanel contenedor, List<String> elementos) {
+    private void llenarLista(JPanel contenedor, List<Fila> elementos, boolean grupo) {
         contenedor.removeAll();
 
         GridBagConstraints c = new GridBagConstraints();
         c.gridy = 0;
 
         for (int i = 0; i < elementos.size(); i++) {
-            String nombre = elementos.get(i);
+            Fila fila = elementos.get(i);
             int bordeSuperior = (i == 0) ? 2 : 0;
 
-            JLabel etiqueta = new JLabel(nombre);
+            JLabel etiqueta = new JLabel(fila.titulo());
             etiqueta.putClientProperty("html.disable", Boolean.TRUE);
+            etiqueta.setToolTipText("De: " + (grupo ? fila.detalle() : fila.titulo()));
             etiqueta.setFont(new Font("Arial", Font.PLAIN, 18));
             etiqueta.setForeground(Color.BLACK);
             etiqueta.setOpaque(true);
@@ -178,7 +193,10 @@ public class Solicitudes extends JPanel {
                     BorderFactory.createMatteBorder(bordeSuperior, 2, 2, 2, Color.BLACK)
             );
 
-            // Aquí se conectará la lógica de aceptar / rechazar posteriormente
+            btnAceptar.addActionListener(e -> cargar(grupo ? "ACEPTAR_INVITACION_GRUPO" : "ACEPTAR", fila.id()));
+            btnRechazar.addActionListener(e -> cargar(grupo ? "RECHAZAR_INVITACION_GRUPO" : "RECHAZAR", fila.id()));
+            acciones.add(btnAceptar);
+            acciones.add(btnRechazar);
 
             c.gridx = 0;
             c.weightx = 1.0;
@@ -208,6 +226,60 @@ public class Solicitudes extends JPanel {
 
         contenedor.revalidate();
         contenedor.repaint();
+    }
+
+    private void cargar(String accion, int id) {
+        ConexionChat sesion = conexion;
+        if (consulta != null || sesion == null) return;
+
+        estado.setText(accion == null ? "Cargando solicitudes…" : "Guardando respuesta…");
+        consulta = new SwingWorker<Listas, Void>() {
+            @Override
+            protected Listas doInBackground() throws IOException {
+                Respuesta cambio = accion == null ? null : sesion.pedir(accion, Integer.toString(id));
+                return new Listas(sesion.pedir("SOLICITUDES"), sesion.pedir("INVITACIONES_GRUPO"), cambio);
+            }
+
+            @Override
+            protected void done() {
+                if (consulta != this) return;
+
+                consulta = null;
+                try {
+                    Listas listas = get();
+                    mostrarListas(listas.amistad(), listas.grupos());
+                    List<String> avisos = new ArrayList<>();
+                    if (listas.cambio() != null) avisos.add(listas.cambio().aviso());
+                    if (!listas.amistad().correcta()) avisos.add(listas.amistad().aviso());
+                    if (!listas.grupos().correcta()) avisos.add(listas.grupos().aviso());
+                    estado.setText(avisos.isEmpty()
+                            ? acciones.isEmpty() ? "No hay solicitudes pendientes." : "Solicitudes pendientes."
+                            : String.join(" | ", avisos));
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    estado.setText("Se interrumpió la consulta.");
+                } catch (ExecutionException error) {
+                    conexion = null;
+                    mostrarListas(Respuesta.ok(""), Respuesta.ok(""));
+                    estado.setText("Se perdió la conexión. Vuelve a iniciar sesión.");
+                }
+                actualizarControles();
+            }
+        };
+        actualizarControles();
+        consulta.execute();
+    }
+
+    private void mostrarListas(Respuesta amistad, Respuesta grupos) {
+        acciones.clear();
+        llenarLista(listaAmistad, amistad.correcta() ? amistad.filas() : List.of(), false);
+        llenarLista(listaGrupos, grupos.correcta() ? grupos.filas() : List.of(), true);
+    }
+
+    private void actualizarControles() {
+        boolean disponible = conexion != null && consulta == null;
+        actualizar.setEnabled(disponible);
+        acciones.forEach(boton -> boton.setEnabled(disponible));
     }
 
     private JButton crearBotonAccion(String texto, Color fondo, Border borde) {
