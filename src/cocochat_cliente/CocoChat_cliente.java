@@ -1,4 +1,3 @@
-
 package cocochat_cliente;
 
 //importación de herramientas de diseño:
@@ -50,12 +49,18 @@ public class CocoChat_cliente {
         
         
         PanelPrincipal panelPrincipal = new PanelPrincipal();
+        Chat chat = new Chat();
+        chat.setAccionRegresar(() -> paginas.show(contenido, "PANEL_PRINCIPAL"));
         panelPrincipal.configurarNavegacion(
                 pantalla -> paginas.show(contenido, pantalla),
-                (destino, esGrupo) -> paginas.show(contenido, "CHAT"));
+                (destino, esGrupo) -> {
+                    // Cada elemento seleccionado abre su propia vista de conversación.
+                    chat.abrirChat(destino.titulo());
+                    paginas.show(contenido, "CHAT");
+                });
         contenido.add(panelPrincipal, "PANEL_PRINCIPAL");
         contenido.add(new Solicitudes(), "SOLICITUDES");
-        contenido.add(new Chat(), "CHAT");
+        contenido.add(chat, "CHAT");
         contenido.add(new EnviarSolicitud(), "ENVIAR_SOLICITUD");
         CrearGrupo crearGrupo = new CrearGrupo(
                 () -> paginas.show(contenido, "PANEL_PRINCIPAL"),
@@ -64,9 +69,7 @@ public class CocoChat_cliente {
                     paginas.show(contenido, "PANEL_PRINCIPAL");
                 });
         contenido.add(crearGrupo, "CREAR_GRUPO");
-        VisorGeneral visor = new VisorGeneral(
-                () -> paginas.show(contenido, "PANEL_PRINCIPAL"));
-        contenido.add(visor, "VISOR_GENERAL");
+        contenido.add(new VisorGeneral(), "VISOR_GENERAL");
 
         Consumer<ConexionChat> abrirSesion = conexion -> {
             ventana.addWindowListener(new WindowAdapter() {
@@ -77,7 +80,6 @@ public class CocoChat_cliente {
             });
             panelPrincipal.iniciarSesion(conexion);
             crearGrupo.iniciarSesion(conexion);
-            visor.iniciarSesion(conexion);
             paginas.show(contenido, "PANEL_PRINCIPAL");
         };
         contenido.add(new LogIn(
