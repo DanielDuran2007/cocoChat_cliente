@@ -84,6 +84,7 @@ public class Solicitudes extends JPanel {
         llenarLista(listaAmistad, List.of(), false);
         llenarLista(listaGrupos, List.of(), true);
         actualizarControles();
+        cargar(null, 0);
     }
 
     private JPanel crearCabecera() {

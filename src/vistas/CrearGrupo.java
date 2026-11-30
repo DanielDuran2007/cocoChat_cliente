@@ -32,7 +32,7 @@ import protocolo.Protocolo.Respuesta;
 /**
  * Pantalla "Crear nuevo grupo".
  * Mínimo 3 personas: creador y dos invitados.
- * La pantalla permite seleccionar amigos y el servidor les envía invitaciones.
+ * La pantalla permite seleccionar usuarios registrados y el servidor les envía invitaciones.
  */
 
 public class CrearGrupo extends JPanel {
@@ -90,7 +90,7 @@ public class CrearGrupo extends JPanel {
         addComponentListener(new ComponentAdapter() {
             @Override
             public void componentShown(ComponentEvent e) {
-                cargarAmigos();
+                cargarUsuarios();
             }
         });
         actualizarControles();
@@ -213,8 +213,8 @@ public class CrearGrupo extends JPanel {
         }
     }
 
-    // Pide la lista de amigos en segundo plano para no congelar la ventana.
-    private void cargarAmigos() {
+    // Pide la lista de usuarios en segundo plano para no congelar la ventana.
+    private void cargarUsuarios() {
         ConexionChat sesion = conexion;
         if (sesion == null || ocupado) {
             return;
@@ -227,7 +227,7 @@ public class CrearGrupo extends JPanel {
         new SwingWorker<Respuesta, Void>() {
             @Override
             protected Respuesta doInBackground() throws IOException {
-                return sesion.pedir("AMIGOS");
+                return sesion.pedir("USUARIOS");
             }
 
             @Override
@@ -293,7 +293,7 @@ public class CrearGrupo extends JPanel {
         listaUsuarios.revalidate();
         listaUsuarios.repaint();
         estado.setText(usuarios.size() < MIN_INVITADOS
-                ? "Necesitas al menos 2 amigos para crear un grupo."
+                ? "Necesitas al menos 2 usuarios para crear un grupo."
                 : "Invitados seleccionados: 0");
     }
 
@@ -304,7 +304,7 @@ public class CrearGrupo extends JPanel {
             boton.setBackground(NARANJA);
         } else {
             if (invitados.size() >= MAX_INVITADOS) {
-                estado.setText("Puedes invitar hasta cuatro amigos al crear el grupo.");
+                estado.setText("Puedes invitar hasta cuatro usuarios al crear el grupo.");
                 return;
             }
             invitados.add(id);

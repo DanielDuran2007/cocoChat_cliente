@@ -30,7 +30,7 @@ import protocolo.Protocolo.Respuesta;
 
 /**
  * Pantalla "Enviar solicitud de amistad".
- * Muestra la lista de usuarios conectados disponibles y permite enviarles
+ * Muestra la lista de usuarios registrados disponibles y permite enviarles
  * una solicitud de amistad al servidor mediante la acción SOLICITAR.
  */
 public class EnviarSolicitud extends JPanel {
@@ -174,7 +174,7 @@ public class EnviarSolicitud extends JPanel {
         boton.setBorder(BorderFactory.createLineBorder(Color.BLACK, 2));
     }
 
-    /** Consulta los usuarios conectados que pueden recibir una solicitud. */
+    /** Consulta los usuarios registrados que pueden recibir una solicitud. */
     public void cargarUsuarios() {
         ConexionChat sesion = conexion;
         if (sesion == null || ocupado) {
@@ -198,8 +198,8 @@ public class EnviarSolicitud extends JPanel {
                         List<Fila> usuarios = respuesta.filas();
                         if (!usuarios.equals(usuariosMostrados)) mostrarUsuarios(usuarios);
                         estado.setText(usuarios.isEmpty()
-                                ? "No hay usuarios conectados disponibles para enviar solicitud."
-                                : "Usuarios conectados disponibles: " + usuarios.size());
+                                ? "No hay usuarios registrados disponibles para enviar solicitud."
+                                : "Usuarios disponibles: " + usuarios.size());
                     } else {
                         mostrarUsuarios(List.of());
                         estado.setText(respuesta.aviso());

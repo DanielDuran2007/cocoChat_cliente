@@ -4,12 +4,23 @@ package cocochat_cliente;
 import java.io.*;
 import java.net.InetSocketAddress; //representa la ip y puerto de destino
 import java.net.Socket;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import protocolo.Protocolo;
 import protocolo.Protocolo.Respuesta;
 
 //Aqui se envian peticiones y reciben respuestas
 // El protocolo de comunicación es TCP. 
 public final class ConexionChat implements AutoCloseable {
+    private static final ScheduledExecutorService LATIDOS = Executors.newScheduledThreadPool(1, tarea -> {
+        Thread hilo = new Thread(tarea, "CocoChat-latido");
+        hilo.setDaemon(true);
+        return hilo;
+    });
+    private volatile ScheduledFuture<?> latido;
+    private volatile int usuarioId;
     
     private final Socket socket; //socket TCP
     private final DataInputStream entrada; 
@@ -39,16 +50,36 @@ public final class ConexionChat implements AutoCloseable {
     public synchronized Respuesta pedir(String accion, String... campos) throws IOException {
         try {
             Protocolo.escribirPeticion(salida, accion, campos);
-            return Protocolo.leerRespuesta(entrada);
+            Respuesta respuesta = Protocolo.leerRespuesta(entrada);
+            if ("LOGIN".equals(accion) && respuesta.correcta() && !respuesta.filas().isEmpty()) {
+                usuarioId = respuesta.filas().getFirst().id();
+                latido = LATIDOS.scheduleWithFixedDelay(this::enviarLatido, 25, 25, TimeUnit.SECONDS);
+                if (socket.isClosed()) latido.cancel(false);
+            }
+            return respuesta;
         } catch (IOException error) {
             close();
             throw error;
         }
     }
 
+    public int usuarioId() {
+        return usuarioId;
+    }
+
+    private void enviarLatido() {
+        try {
+            pedir("PING");
+        } catch (IOException error) {
+            // pedir() ya cerró la conexión y canceló el latido.
+        }
+    }
+
     //se cierra el socket
     @Override
     public void close() {
+        ScheduledFuture<?> tarea = latido;
+        if (tarea != null) tarea.cancel(false);
         try {
             socket.close();
         } catch (IOException ignorado) {

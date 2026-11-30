@@ -173,7 +173,7 @@ public class VisorGeneral extends JPanel {
         for (Fila accion : respuesta.filas()) {
             texto.append("• ");
             if (!accion.detalle().isBlank()) {
-                texto.append('[').append(accion.detalle()).append("] ");
+                texto.append('[').append(FechasChat.ciudadDeMexico(accion.detalle())).append("] ");
             }
             texto.append(accion.titulo()).append('\n');
         }

@@ -49,23 +49,23 @@ public class CocoChat_cliente {
         
         
         PanelPrincipal panelPrincipal = new PanelPrincipal();
-        Chat chat = new Chat();
-        chat.setAccionRegresar(() -> paginas.show(contenido, "PANEL_PRINCIPAL"));
-        panelPrincipal.configurarNavegacion(
-                pantalla -> paginas.show(contenido, pantalla),
-                (destino, esGrupo) -> {
-                    // Cada elemento seleccionado abre su propia vista de conversación.
-                    chat.abrirChat(destino.titulo());
-                    paginas.show(contenido, "CHAT");
-                });
-        contenido.add(panelPrincipal, "PANEL_PRINCIPAL");
         Runnable volverAlPanel = () -> {
             panelPrincipal.actualizarListas();
             paginas.show(contenido, "PANEL_PRINCIPAL");
         };
+        Chat chatIndividual = new Chat(false, volverAlPanel);
+        Chat chatGrupal = new Chat(true, volverAlPanel);
+        panelPrincipal.configurarNavegacion(
+                pantalla -> paginas.show(contenido, pantalla),
+                (destino, esGrupo) -> {
+                    (esGrupo ? chatGrupal : chatIndividual).abrir(destino);
+                    paginas.show(contenido, esGrupo ? "CHAT_GRUPAL" : "CHAT_INDIVIDUAL");
+                });
+        contenido.add(panelPrincipal, "PANEL_PRINCIPAL");
         Solicitudes solicitudes = new Solicitudes(volverAlPanel);
         contenido.add(solicitudes, "SOLICITUDES");
-        contenido.add(chat, "CHAT");
+        contenido.add(chatIndividual, "CHAT_INDIVIDUAL");
+        contenido.add(chatGrupal, "CHAT_GRUPAL");
         EnviarSolicitud enviarSolicitud = new EnviarSolicitud(volverAlPanel);
         contenido.add(enviarSolicitud, "ENVIAR_SOLICITUD");
         CrearGrupo crearGrupo = new CrearGrupo(
@@ -87,6 +87,8 @@ public class CocoChat_cliente {
                 }
             });
             panelPrincipal.iniciarSesion(conexion);
+            chatIndividual.iniciarSesion(conexion);
+            chatGrupal.iniciarSesion(conexion);
             solicitudes.iniciarSesion(conexion);
             enviarSolicitud.iniciarSesion(conexion);
             crearGrupo.iniciarSesion(conexion);
