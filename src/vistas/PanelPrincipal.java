@@ -7,6 +7,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.GridLayout;
 import java.awt.Rectangle;
+import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
@@ -15,13 +16,16 @@ import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.KeyStroke;
 import javax.swing.JScrollPane;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
@@ -71,6 +75,21 @@ public class PanelPrincipal extends JPanel {
     private static final Color VERDE = new Color(128, 219, 90);
     private static final Color AMARILLO = new Color(255, 221, 89);
     private static final Color CIAN = new Color(92, 225, 230);
+    private static final Color ROJO = new Color(255, 45, 45);
+    private static final int ANCHO_ACCION = 76;
+
+    private enum AccionFila {
+        ELIMINAR_AMIGO("Eliminar", "¿Eliminar de amigos a "),
+        SALIR_GRUPO("Salir", "¿Salir del grupo ");
+
+        private final String texto;
+        private final String pregunta;
+
+        AccionFila(String texto, String pregunta) {
+            this.texto = texto;
+            this.pregunta = pregunta;
+        }
+    }
 
     // La fila lleva el nombre visible y el ID que necesita el servidor.
     private final DefaultListModel<Fila> modeloActivos = new DefaultListModel<>();
@@ -85,6 +104,7 @@ public class PanelPrincipal extends JPanel {
     private final JButton btnActualizar = new JButton("Actualizar");
     private ConexionChat conexion;
     private SwingWorker<Listas, Void> carga;
+    private SwingWorker<Respuesta, Void> cambioFila;
     private Consumer<String> mostrarPantalla;
     private BiConsumer<Fila, Boolean> mostrarChat;
 
@@ -100,9 +120,9 @@ public class PanelPrincipal extends JPanel {
         add(titulo, BorderLayout.NORTH);
 
         JPanel columnas = new JPanel(new GridLayout(1, 3, 10, 0));
-        columnas.add(crearColumna("Usuarios activos", listaActivos, NARANJA));
-        columnas.add(crearColumna("Amigos", listaAmigos, VERDE));
-        columnas.add(crearColumna("Grupos", listaGrupos, AMARILLO));
+        columnas.add(crearColumna("Usuarios activos", listaActivos, NARANJA, null));
+        columnas.add(crearColumna("Amigos", listaAmigos, VERDE, AccionFila.ELIMINAR_AMIGO));
+        columnas.add(crearColumna("Grupos", listaGrupos, AMARILLO, AccionFila.SALIR_GRUPO));
         add(columnas, BorderLayout.CENTER);
 
         JPanel botones = new JPanel(new GridLayout(4, 1, 0, 10));
@@ -123,10 +143,6 @@ public class PanelPrincipal extends JPanel {
         botones.add(btnCrearGrupo);
         botones.add(btnVisor);
         add(botones, BorderLayout.EAST);
-
-        activarClic(listaActivos, false);
-        activarClic(listaAmigos, false);
-        activarClic(listaGrupos, true);
 
         JPanel pie = new JPanel(new BorderLayout(8, 0));
         pie.add(estado, BorderLayout.CENTER);
@@ -156,6 +172,7 @@ public class PanelPrincipal extends JPanel {
     /** Limpia las listas al salir. El dueño de la sesión cierra el socket. */
     public void finalizarSesion() {
         conexion = null;
+        cambioFila = null;
         if (carga != null) {
             SwingWorker<Listas, Void> anterior = carga;
             carga = null;
@@ -171,7 +188,7 @@ public class PanelPrincipal extends JPanel {
     /** Úsalo también al volver de una pantalla donde hayan cambiado las listas. */
     public void actualizarListas() {
         ConexionChat sesion = conexion;
-        if (sesion == null || carga != null) {
+        if (sesion == null || carga != null || cambioFila != null) {
             return;
         }
 
@@ -245,7 +262,7 @@ public class PanelPrincipal extends JPanel {
         modelo.addAll(datos);
     }
 
-    private JPanel crearColumna(String texto, JList<Fila> lista, Color color) {
+    private JPanel crearColumna(String texto, JList<Fila> lista, Color color, AccionFila accion) {
         JPanel panel = new JPanel(new BorderLayout(0, 5));
 
         JLabel etiqueta = new JLabel(texto, SwingConstants.CENTER);
@@ -259,6 +276,18 @@ public class PanelPrincipal extends JPanel {
 
         DefaultListCellRenderer renderer = new DefaultListCellRenderer();
         renderer.putClientProperty("html.disable", Boolean.TRUE);
+        JPanel filaConAccion = new JPanel(new BorderLayout());
+        if (accion != null) {
+            JButton boton = new JButton(accion.texto);
+            boton.setPreferredSize(new Dimension(ANCHO_ACCION, lista.getFixedCellHeight()));
+            boton.setBackground(ROJO);
+            boton.setForeground(Color.WHITE);
+            boton.setFont(new Font("SansSerif", Font.BOLD, 13));
+            boton.setOpaque(true);
+            boton.setBorder(BorderFactory.createLineBorder(Color.BLACK));
+            filaConAccion.add(renderer, BorderLayout.CENTER);
+            filaConAccion.add(boton, BorderLayout.EAST);
+        }
         lista.setCellRenderer((origen, valor, indice, seleccionado, foco) -> {
             JLabel fila = (JLabel) renderer.getListCellRendererComponent(
                     origen, valor == null ? "" : valor.titulo(), indice, seleccionado, foco);
@@ -267,8 +296,10 @@ public class PanelPrincipal extends JPanel {
             fila.setBorder(BorderFactory.createCompoundBorder(
                     BorderFactory.createLineBorder(Color.BLACK),
                     BorderFactory.createEmptyBorder(0, 6, 0, 6)));
-            return fila;
+            return accion == null ? fila : filaConAccion;
         });
+
+        activarClic(lista, accion);
 
         JScrollPane scroll = new JScrollPane(lista, JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
                 JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
@@ -286,7 +317,17 @@ public class PanelPrincipal extends JPanel {
         return boton;
     }
 
-    private void activarClic(JList<Fila> lista, boolean esGrupo) {
+    private void activarClic(JList<Fila> lista, AccionFila accion) {
+        if (accion != null) {
+            lista.getInputMap().put(KeyStroke.getKeyStroke("DELETE"), accion.name());
+            lista.getActionMap().put(accion.name(), new AbstractAction() {
+                @Override
+                public void actionPerformed(ActionEvent evento) {
+                    Fila fila = lista.getSelectedValue();
+                    if (fila != null) ejecutarAccion(accion, fila);
+                }
+            });
+        }
         lista.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent evento) {
@@ -302,10 +343,61 @@ public class PanelPrincipal extends JPanel {
                 // locationToIndex puede dar la fila más cercana al espacio vacío.
                 Rectangle celda = lista.getCellBounds(indice, indice);
                 if (celda != null && celda.contains(evento.getPoint())) {
-                    abrirChat(lista.getModel().getElementAt(indice), esGrupo);
+                    Fila fila = lista.getModel().getElementAt(indice);
+                    if (accion != null && evento.getX() >= celda.x + celda.width - ANCHO_ACCION) {
+                        if (evento.getClickCount() == 1) ejecutarAccion(accion, fila);
+                    } else {
+                        abrirChat(fila, accion == AccionFila.SALIR_GRUPO);
+                    }
                 }
             }
         });
+    }
+
+    private void ejecutarAccion(AccionFila accion, Fila fila) {
+        ConexionChat sesion = conexion;
+        if (sesion == null || carga != null || cambioFila != null) return;
+
+        int opcion = JOptionPane.showConfirmDialog(this, accion.pregunta + fila.titulo() + "?",
+                accion.texto, JOptionPane.YES_NO_OPTION);
+        if (opcion != JOptionPane.YES_OPTION || sesion != conexion || carga != null || cambioFila != null) {
+            return;
+        }
+
+        btnActualizar.setEnabled(false);
+        estado.setText("Enviando solicitud…");
+        cambioFila = new SwingWorker<Respuesta, Void>() {
+            @Override
+            protected Respuesta doInBackground() throws IOException {
+                return sesion.pedir(accion.name(), Integer.toString(fila.id()));
+            }
+
+            @Override
+            protected void done() {
+                if (cambioFila != this) return;
+
+                cambioFila = null;
+                btnActualizar.setEnabled(true);
+                try {
+                    Respuesta respuesta = get();
+                    if (respuesta.correcta()) {
+                        DefaultListModel<Fila> modelo = accion == AccionFila.SALIR_GRUPO
+                                ? modeloGrupos : modeloAmigos;
+                        modelo.removeElement(fila);
+                        actualizarListas();
+                    } else {
+                        estado.setText(respuesta.aviso());
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                    estado.setText("Se interrumpió la solicitud.");
+                } catch (ExecutionException error) {
+                    finalizarSesion();
+                    estado.setText("Se perdió la conexión. Vuelve a iniciar sesión.");
+                }
+            }
+        };
+        cambioFila.execute();
     }
 
     private void abrirPantalla(String pantalla) {
