@@ -64,7 +64,9 @@ public class CocoChat_cliente {
                     paginas.show(contenido, "PANEL_PRINCIPAL");
                 });
         contenido.add(crearGrupo, "CREAR_GRUPO");
-        contenido.add(new VisorGeneral(), "VISOR_GENERAL");
+        VisorGeneral visor = new VisorGeneral(
+                () -> paginas.show(contenido, "PANEL_PRINCIPAL"));
+        contenido.add(visor, "VISOR_GENERAL");
 
         Consumer<ConexionChat> abrirSesion = conexion -> {
             ventana.addWindowListener(new WindowAdapter() {
@@ -75,6 +77,7 @@ public class CocoChat_cliente {
             });
             panelPrincipal.iniciarSesion(conexion);
             crearGrupo.iniciarSesion(conexion);
+            visor.iniciarSesion(conexion);
             paginas.show(contenido, "PANEL_PRINCIPAL");
         };
         contenido.add(new LogIn(
