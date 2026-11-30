@@ -270,7 +270,8 @@ public class PanelPrincipal extends JPanel {
             return fila;
         });
 
-        JScrollPane scroll = new JScrollPane(lista);
+        JScrollPane scroll = new JScrollPane(lista, JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
+                JScrollPane.HORIZONTAL_SCROLLBAR_AS_NEEDED);
         scroll.setBorder(BorderFactory.createLineBorder(Color.BLACK));
         panel.add(scroll, BorderLayout.CENTER);
         return panel;

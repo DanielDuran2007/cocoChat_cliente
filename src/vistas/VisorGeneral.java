@@ -16,11 +16,13 @@ import javax.swing.Box;
 import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingConstants;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
+import javax.swing.text.DefaultCaret;
 import protocolo.Protocolo.Fila;
 import protocolo.Protocolo.Respuesta;
 
@@ -39,6 +41,8 @@ public class VisorGeneral extends JPanel {
 
     private final Runnable volver;
     private final JTextArea areaAcciones = new JTextArea();
+    private final JScrollPane scroll = new JScrollPane(areaAcciones,
+            JScrollPane.VERTICAL_SCROLLBAR_ALWAYS, JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
     private final JLabel estado = new JLabel(" ", SwingConstants.CENTER);
     // Vuelve a consultar el servidor mientras la pantalla está a la vista.
     private final Timer actualizador = new Timer(INTERVALO_MS, e -> cargarAcciones());
@@ -62,8 +66,8 @@ public class VisorGeneral extends JPanel {
         areaAcciones.setForeground(Color.BLACK);
         areaAcciones.setBackground(Color.WHITE);
         areaAcciones.setMargin(new Insets(15, 20, 15, 20));
+        ((DefaultCaret) areaAcciones.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
 
-        JScrollPane scroll = new JScrollPane(areaAcciones);
         scroll.setBorder(BorderFactory.createLineBorder(Color.BLACK, 2));
         add(scroll, BorderLayout.CENTER);
         add(estado, BorderLayout.SOUTH);
@@ -173,10 +177,15 @@ public class VisorGeneral extends JPanel {
             }
             texto.append(accion.titulo()).append('\n');
         }
-        // Solo repinta si hubo cambios, para no mover el scroll mientras se lee.
-        if (!texto.toString().equals(areaAcciones.getText())) {
-            areaAcciones.setText(texto.toString());
-            areaAcciones.setCaretPosition(areaAcciones.getDocument().getLength());
+        String acciones = texto.toString();
+        if (!acciones.equals(areaAcciones.getText())) {
+            JScrollBar barra = scroll.getVerticalScrollBar();
+            int posicion = barra.getValue();
+            boolean alFinal = posicion + barra.getVisibleAmount() >= barra.getMaximum();
+            areaAcciones.setText(acciones);
+            scroll.validate();
+            // Sigue las últimas acciones solo si el usuario ya estaba al final.
+            barra.setValue(alFinal ? barra.getMaximum() : posicion);
         }
         estado.setText(respuesta.filas().isEmpty() ? "Todavía no hay acciones." : " ");
     }
