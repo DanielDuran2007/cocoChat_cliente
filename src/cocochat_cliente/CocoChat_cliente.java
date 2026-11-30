@@ -5,6 +5,7 @@ package cocochat_cliente;
 import java.awt.CardLayout;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.function.Consumer;
 import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -42,11 +43,6 @@ public class CocoChat_cliente {
                 () -> paginas.show(contenido, "LOGIN")
             ),"INICIO");
         
-        contenido.add(new LogIn(()->paginas.show(contenido, "INICIO"),
-                () -> paginas.show(contenido, "PANEL_PRINCIPAL"),
-                () -> paginas.show(contenido, "RECUPERAR")
-            ),  "LOGIN");
-
         contenido.add(new RecuperarCredenciales(
                 () -> paginas.show(contenido, "LOGIN"),
                 () -> paginas.show(contenido, "REGISTRO")
@@ -70,19 +66,24 @@ public class CocoChat_cliente {
         contenido.add(crearGrupo, "CREAR_GRUPO");
         contenido.add(new VisorGeneral(), "VISOR_GENERAL");
 
+        Consumer<ConexionChat> abrirSesion = conexion -> {
+            ventana.addWindowListener(new WindowAdapter() {
+                @Override
+                public void windowClosing(WindowEvent evento) {
+                    conexion.close();
+                }
+            });
+            panelPrincipal.iniciarSesion(conexion);
+            crearGrupo.iniciarSesion(conexion);
+            paginas.show(contenido, "PANEL_PRINCIPAL");
+        };
+        contenido.add(new LogIn(
+                () -> paginas.show(contenido, "INICIO"),
+                abrirSesion,
+                () -> paginas.show(contenido, "RECUPERAR")), "LOGIN");
         contenido.add(new Registro(
                 () -> paginas.show(contenido, "INICIO"),
-                conexion -> {
-                    ventana.addWindowListener(new WindowAdapter() {
-                        @Override
-                        public void windowClosing(WindowEvent evento) {
-                            conexion.close();
-                        }
-                    });
-                    panelPrincipal.iniciarSesion(conexion);
-                    crearGrupo.iniciarSesion(conexion);
-                    paginas.show(contenido, "PANEL_PRINCIPAL");
-                },
+                abrirSesion,
                 () -> paginas.show(contenido, "LOGIN")), "REGISTRO");
 
         paginas.show(contenido, "INICIO");

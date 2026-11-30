@@ -15,13 +15,19 @@ public final class ConfiguracionServidor {
 
     private ConfiguracionServidor() {}
 
-    /**
-     * ConexionChat llama al servidor y devuelve la conexión abierta. También atrapa errores
-     * Cuando implementen Login o Registro, llamen a este método en segundo
-     * plano con SwingWorker. La conexión puede tardar varios segundos.
-     * Tras LOGIN exitoso, conserven ese mismo objeto para toda la sesión.
-     */
+    /** Abre el socket. Llamar desde un hilo de segundo plano. */
     public static ConexionChat conectar() throws IOException {
-        return new ConexionChat(IP_SERVIDOR, PUERTO_SERVIDOR);
+        String host = System.getProperty("cocochat.servidor.host", IP_SERVIDOR);
+        String puerto = System.getProperty("cocochat.servidor.puerto", Integer.toString(PUERTO_SERVIDOR));
+        int numero;
+        try {
+            numero = Integer.parseInt(puerto);
+        } catch (NumberFormatException error) {
+            throw new IOException("El puerto del servidor debe ser un número.", error);
+        }
+        if (host.isBlank() || numero < 1 || numero > 65535) {
+            throw new IOException("Revisa la dirección y el puerto del servidor.");
+        }
+        return new ConexionChat(host, numero);
     }
 }

@@ -1,5 +1,7 @@
 package vistas;
 
+import cocochat_cliente.ConexionChat;
+import cocochat_cliente.ConfiguracionServidor;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -7,6 +9,10 @@ import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Insets;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -15,6 +21,7 @@ import javax.swing.JPanel;
 import javax.swing.JPasswordField;
 import javax.swing.JTextField;
 import javax.swing.SwingConstants;
+import javax.swing.SwingWorker;
 
 public class LogIn extends JPanel {
 
@@ -31,11 +38,12 @@ public class LogIn extends JPanel {
 
     private static final int MAX_INTENTOS = 3;
 
-    private final Runnable Panel, volverInicio, irRecuperar;
+    private final Consumer<ConexionChat> abrirPanel;
+    private final Runnable volverInicio, irRecuperar;
     private int intentosFallidos = 0;
 
-    public LogIn(Runnable volverInicio, Runnable Panel, Runnable irRecuperar) {
-        this.Panel= Panel;
+    public LogIn(Runnable volverInicio, Consumer<ConexionChat> abrirPanel, Runnable irRecuperar) {
+        this.abrirPanel = abrirPanel;
         this.volverInicio= volverInicio;
         this.irRecuperar = irRecuperar;
         crearComponentes();
@@ -67,7 +75,7 @@ public class LogIn extends JPanel {
         botonIniciarSesion.setPreferredSize(new Dimension(240, 50));
         
         //FUNCIONAMIENTO DE BOTÓN:
-        botonIniciarSesion.addActionListener(e -> Panel.run());
+        botonIniciarSesion.addActionListener(e -> iniciarSesion());
         botonRegresar.addActionListener(e -> volverInicio.run());
     }
 
@@ -132,12 +140,59 @@ public class LogIn extends JPanel {
                 BorderFactory.createEmptyBorder(0, 8, 0, 8)));
     }
 
-    /**
-     * RECUPERACIÓN DE CREDENCIALES: quien programe el LOGIN real debe llamar a
-     * este método cada vez que el servidor responda "contraseña incorrecta".
-     * A la tercera equivocación manda al usuario a recuperar credenciales.
-     * Si el login es correcto, llamar a reiniciarIntentos().
-     */
+    private void iniciarSesion() {
+        String correo = campoCorreo.getText().strip();
+        char[] clave = campoContrasena.getPassword();
+        String contrasena = new String(clave);
+        Arrays.fill(clave, '\0');
+        if (correo.isEmpty() || contrasena.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Escribe tu correo y contraseña.");
+            return;
+        }
+
+        botonIniciarSesion.setEnabled(false);
+        botonRegresar.setEnabled(false);
+        new SwingWorker<ResultadoLogin, Void>() {
+            @Override
+            protected ResultadoLogin doInBackground() throws IOException {
+                ConexionChat conexion = ConfiguracionServidor.conectar();
+                boolean autenticada = false;
+                try {
+                    var respuesta = conexion.pedir("LOGIN", correo, contrasena);
+                    autenticada = respuesta.correcta();
+                    return new ResultadoLogin(autenticada ? conexion : null, respuesta.aviso());
+                } finally {
+                    if (!autenticada) conexion.close();
+                }
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ResultadoLogin resultado = get();
+                    if (resultado.conexion() != null) {
+                        reiniciarIntentos();
+                        campoContrasena.setText("");
+                        abrirPanel.accept(resultado.conexion());
+                    } else if ("Correo o contraseña incorrectos.".equals(resultado.aviso())) {
+                        registrarIntentoFallido();
+                    } else {
+                        JOptionPane.showMessageDialog(LogIn.this, resultado.aviso());
+                    }
+                } catch (InterruptedException error) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException error) {
+                    JOptionPane.showMessageDialog(LogIn.this, "No se pudo iniciar sesión. Revisa la conexión con el servidor.");
+                } finally {
+                    botonIniciarSesion.setEnabled(true);
+                    botonRegresar.setEnabled(true);
+                }
+            }
+        }.execute();
+    }
+
+    private record ResultadoLogin(ConexionChat conexion, String aviso) {}
+
     public void registrarIntentoFallido() {
         intentosFallidos++;
         if (intentosFallidos >= MAX_INTENTOS) {
